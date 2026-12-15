@@ -520,11 +520,258 @@ def report_students(request):
     return render(request, 'transport/report_students.html', context)
 
 
-def _export_students_csv(studnets):
+def _export_students_csv(students):
     """ Export students to csv """
-    pass
-    # Continue with code from here !!!!!!!!!!!!
+    response = HttpResponse(content_type = 'text/csv')
+    response['Content-Disposition'] = f'attachment; filename = "students_[timezone.now().date()].csv"'
 
+    writer = csv.writer(response)
+    writer.writerow([
+        'Name', 'Grade', 'Parent', 'Parent Phone', 'Bus', 'Route', 'Pickup', 'Dropoff', 'Emergency Contact', 'Status'
+    ])
+
+    for student in students:
+        writer.writerow([
+            student.name,
+            student.grade,
+            student.parent.name if student.parent else 'N/A',
+            student.parent.phone_number if student.parent else 'N/A',
+            student.bus.registration if student.bus else 'N/A',
+            student.bus.route_name if student.bus else 'N/A',
+            student.pick_up_location,
+            student.drop_off_location,
+            student.emergency_contact,
+            'Active' if student.is_active else 'Inactive'
+        ])
+
+    return response
+
+
+@login_required
+def report_bus_roster(request):
+    """ Bus roster with students per bus. """
+    if request.user.user_type != 'admin':
+        messages.error(request, 'Access denied.')
+        return redirect('index')
+
+    buses = Bus.objects.filter(is_active = True).prefetch_related('students')
+
+    bus_data = []
+
+    for bus in buses:
+        students = Student.objects.filter(bus = bus, is_active = True).order_by('grade', 'name')
+        student_count = students.count()
+        capacity_used = (student_count / bus.capacity * 100) if bus.capacity > 0 else 0
+
+    bus_data.append({
+        'bus': bus,
+        'students': students,
+        'student_count': student_count,
+        'capacity_used': round(capacity_used, 1),
+        'available_seats': bus.capacity - student_count,
+        'is_full': capacity_used >= 90,
+    })
+
+    if request.GET.get('export') == 'csv':
+        return _export_bus_roster_csv(bus_data)
+
+    context = {
+        'bus_data': bus_data,
+        'total_buses': buses.count(),
+        'total_students': Student.objects.filter(is_Active = True).count(),
+    }
+
+    return render(request, 'transport/report_bus_roster.html', context)
+
+
+def _export_bus_roster_csv(bus_data):
+    """ Export bus roster to CSV """
+    response = HttpResponse(content_type = 'text/csv')
+    response['Content-Disposition'] = f'attachment; filename = "bus_roster_{timezone.now().date()}.csv"'
+
+    writer = csv.writer(response)
+    writer.writerow([
+        'Bus', 'Route', 'Driver', 'Capacity', 'Students', 'Available Seats'
+    ])
+
+    for item in bus_data:
+        writer.writrow([
+            item['bus'].registration,
+            item['bus'].route_name,
+            item['bus'].driver_name,
+            item['bus'].capacity,
+            item['student_count'],
+            item['available_seats'],
+        ])
+
+        # Add students
+        for student in item['students']:
+            writer.writerow([
+                '', f'  - {student.name}', f'Grade {student.grade}', '', '', ''
+            ])
+        writer.writerow([])
+
+    return response
+
+
+@login_required
+def report_parent_contacts(request):
+    """ Emergency contact list for all parents. """
+    if request.user.user_type != 'admin':
+        messages.error(request, 'Access denied.')
+        return redirect('index')
+
+    parents = Parent.objects.all().prefetch_related('children').order_by('name')
+
+    # Search
+    search = request.GET.get('search', '')
+    if search:
+        parents = parents.filter(
+            Q(name__icontains = search) | Q(email__icontains = search) | Q(phone_number__icontains = search)
+        )
+
+    if request.GET.get('export') == 'csv':
+        return _export_parent_contacts_csv(parents)
+
+    context = {
+        'parents': parents,
+        'total_parents': parents.count(),
+        'search': search,
+    }
+
+    return render(request, 'transport/report_parents_contacts.html', context)
+
+
+def _export_parent_contacts_csv(parents):
+    """ Export parent contacts to CSV """
+    response =HttpResponse(content_type = 'text/csv')
+    response['Content-Disposition'] = f'attachment; filename = "parent_contacts_{timezone.now().date()}.csv"'
+
+    writer = csv.writer(response)
+    writer.writerow([
+        'Parent Name', 'Email', 'Address', 'Children', 'Child grades'
+    ])
+
+    for parent in parents:
+        children = parent.children.filter(is_active = True)
+        writer.writerow([
+            parent.name,
+            parent.phone_number,
+            parent.email,
+            parent.home_address,
+            ', '.join([
+                c.name for c in children
+            ]),
+            ', '.join([
+                c.grade for c in children
+            ]),
+        ])
+
+    return response
+
+
+@login_required
+def report_performance(request):
+    """ Comprehensive performance report with charts and metrics. """
+    if request.user.user_type != 'admin':
+        messages.error(request, 'Access denied.')
+        return redirect('index')
+
+    today = timezone.now().date()
+
+    # Date range filter
+    date_range = request.GET.get('range', '30')
+    try:
+        days = int(date_range)
+    except ValueError:
+        days = 30
+
+    start_date = today - timedelta(days = days)
+
+    # Attendance trends
+    attendance_trends = []
+
+    for i in range(days):
+        date = start_date + timedelta(days = i)
+        day_attendance = Attendance.objects.filter(date = date)
+        total = Student.objects.filter(is_active = True).count()
+
+        attendance_trends.append({
+            'date': date.strftime('%b %d'),
+            'present': day_attendance.filter(status__in = ['picked_up', 'dropped_off']).count(),
+            'absent': day_attendance.filter(status = 'absent').count(),
+            'total': total,
+            'rate': round(
+                (day_attendance.filter(status__in = ['picked_up', 'dropped_off']).count() / total * 100) if total > 0 else 0
+            ),
+        })
+
+    # Fee collection
+    monthly_collection = Payment.objects.filter(
+        payment_date__date__gte = start_date
+    ).annotate(
+        month = TruncMonth('payment_date')
+    ).values('month').annotate(
+        total = Sum('amount'),
+        count = Count('id')
+    ).order_by('month')
+
+    # Bus utilization
+    bus_utilization = []
+
+    for bus in Bus.objects.filter(is_active = True):
+        student_count = Student.objects.filter(bus = bus, is_active = True).count()
+        capacity_used = (student_count / bus.capacity * 100) if bus.capacity > 0 else 0
+
+        # Attendance rate for thi bus
+        bus_attendance = Attendance.objects.filter(bus = bus, date__gte = start_date)
+        total_records = bus_attendance.count()
+        present_records = bus_attendance.filter(
+            status__in = ['picked_up', 'dropped_off']
+        ).count()
+        attendance_rate = (present_records / total_records * 100) if total_records > 0 else 0
+
+        bus_utilization.append({
+            'bus': bus,
+            'student_count': student_count,
+            'capacity_used': round(capacity_used, 1),
+            'attendance_rate': round(attendance_rate, 1)
+        })
+
+    # Summary metrics
+    total_attendance_records = Attendance.objects.filter(
+        date__gte = start_date).count()
+    total_present = Attendance.objects.filter(
+        date__gte = start_date,
+        status__in = ['picked_up', 'dropped_off']
+    ).count()
+    overall_attendance_rate = (
+        (total_present / total_attendance_records * 100)
+        if total_attendance_records > 0 else 0)
+    total_fee_payments = Payment.objects.filter(
+        payment_date__date__gte = start_date
+    ).aggregate(total = Sum('amount'))['total'] or Decimal('0.00')
+
+    context = {
+        'attendance_trends': attendance_trends,
+        'monthly_collection': monthly_collection,
+        'bus_utilization': bus_utilization,
+        'total_attendance_records': total_attendance_records,
+        'overall_attendance_rate': round(overall_attendance_rate, 1),
+        'total_fee_payments': total_fee_payments,
+        'date_range': date_range,
+        'start_date': start_date,
+        'today': today,
+    }
+
+    return render(request, 'trasnport/report_performance.html', context)
+
+
+@login_required
+def report_audit_log(request):
+    """ Audit log of admin actions """
+    pass
+    # CONTINUE DEVELOPMENT HERE !!!!!!!
 
 
 

@@ -1,0 +1,191 @@
+{% extends 'transport/layout.html' %}
+
+{% block title %}Performance Report{% endblock %}
+
+{% block body %}
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <h1 class="page-title mb-0">
+                <i class="bi bi-graph-up"></i> Performance Report
+            </h1>
+            <p class="text-muted mb-0">
+                Last {{ date_range }} days · {{ start_date }} to {{ today }}
+            </p>
+        </div>
+        <div>
+            <a href="{% url 'reports_hub' %}" class="btn btn-outline-secondary">
+                <i class="bi bi-arrow-left"></i> Back
+            </a>
+        </div>
+    </div>
+
+    <!-- Date Range Filter -->
+    <div class="card card-shadow mb-4">
+        <div class="card-body">
+            <form method="GET" class="row g-3 align-items-end">
+                <div class="col-md-4">
+                    <label class="form-label">Date Range</label>
+                    <select name="range" class="form-select" onchange="this.form.submit()">
+                        <option value="7" {% if date_range == '7' %}selected{% endif %}>Last 7 days</option>
+                        <option value="30" {% if date_range == '30' %}selected{% endif %}>Last 30 days</option>
+                        <option value="90" {% if date_range == '90' %}selected{% endif %}>Last 90 days</option>
+                        <option value="365" {% if date_range == '365' %}selected{% endif %}>Last year</option>
+                    </select>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Key Metrics -->
+    <div class="row g-3 mb-4">
+        <div class="col-md-4 col-6">
+            <div class="card card-shadow bg-success text-white">
+                <div class="card-body text-center">
+                    <h3 class="mb-0">{{ overall_attendance_rate }}%</h3>
+                    <small>Overall Attendance Rate</small>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-4 col-6">
+            <div class="card card-shadow bg-primary text-white">
+                <div class="card-body text-center">
+                    <h3 class="mb-0">${{ total_fee_payments|floatformat:0 }}</h3>
+                    <small>Fees Collected</small>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-4 col-6">
+            <div class="card card-shadow bg-info text-white">
+                <div class="card-body text-center">
+                    <h3 class="mb-0">{{ total_attendance_records }}</h3>
+                    <small>Attendance Records</small>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Attendance Trends -->
+    <div class="card card-shadow mb-4">
+        <div class="card-header bg-white">
+            <h6 class="mb-0">
+                <i class="bi bi-graph-up text-success"></i> Attendance Trends
+            </h6>
+        </div>
+        <div class="card-body">
+            {% if attendance_trends %}
+                <div style="height: 300px; display: flex; align-items: flex-end; gap: 2px; overflow-x: auto;">
+                    {% for day in attendance_trends %}
+                        <div class="text-center" style="min-width: 20px; flex-grow: 1;">
+                            <div class="d-flex flex-column justify-content-end" style="height: 260px;">
+                                <div class="bg-success"
+                                     style="height: {{ day.rate }}%;"
+                                     title="{{ day.date }}: {{ day.present }} present ({{ day.rate }}%)">
+                                </div>
+                            </div>
+                            <small class="text-muted d-block mt-1" style="font-size: 0.65rem; writing-mode: vertical-rl; height: 50px;">
+                                {{ day.date }}
+                            </small>
+                        </div>
+                    {% endfor %}
+                </div>
+            {% else %}
+                <p class="text-muted text-center">No attendance data for this period.</p>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- Bus Utilization -->
+    <div class="card card-shadow mb-4">
+        <div class="card-header bg-white">
+            <h6 class="mb-0">
+                <i class="bi bi-bus-front text-info"></i> Bus Utilization
+            </h6>
+        </div>
+        <div class="card-body p-0">
+            {% if bus_utilization %}
+                <div class="table-responsive">
+                    <table class="table table-hover mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th>Bus</th>
+                                <th>Route</th>
+                                <th>Students</th>
+                                <th>Capacity Used</th>
+                                <th>Attendance Rate</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for item in bus_utilization %}
+                                <tr>
+                                    <td><strong>{{ item.bus.registration }}</strong></td>
+                                    <td>{{ item.bus.route_name }}</td>
+                                    <td>{{ item.student_count }}/{{ item.bus.capacity }}</td>
+                                    <td>
+                                        <div class="progress" style="height: 20px;">
+                                            <div class="progress-bar
+                                                {% if item.capacity_used >= 90 %}bg-danger
+                                                {% elif item.capacity_used >= 70 %}bg-warning
+                                                {% else %}bg-success{% endif %}"
+                                                 style="width: {{ item.capacity_used }}%;">
+                                                {{ item.capacity_used }}%
+                                            </div>
+                                        </div>
+                                    </td>
+                                    <td>
+                                        <span class="badge
+                                            {% if item.attendance_rate >= 90 %}bg-success
+                                            {% elif item.attendance_rate >= 70 %}bg-warning
+                                            {% else %}bg-danger{% endif %}">
+                                            {{ item.attendance_rate }}%
+                                        </span>
+                                    </td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            {% else %}
+                <p class="text-muted text-center py-4">No bus data available.</p>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- Fee Collection Trend -->
+    <div class="card card-shadow">
+        <div class="card-header bg-white">
+            <h6 class="mb-0">
+                <i class="bi bi-credit-card text-primary"></i> Monthly Fee Collection
+            </h6>
+        </div>
+        <div class="card-body p-0">
+            {% if monthly_collection %}
+                <div class="table-responsive">
+                    <table class="table table-hover mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th>Month</th>
+                                <th>Payments</th>
+                                <th>Total Collected</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for item in monthly_collection %}
+                                <tr>
+                                    <td>{{ item.month|date:"F Y" }}</td>
+                                    <td>{{ item.count }}</td>
+                                    <td>
+                                        <strong class="text-success">
+                                            ${{ item.total|floatformat:2 }}
+                                        </strong>
+                                    </td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            {% else %}
+                <p class="text-muted text-center py-4">No fee collection data for this period.</p>
+            {% endif %}
+        </div>
+    </div>
+{% endblock %}

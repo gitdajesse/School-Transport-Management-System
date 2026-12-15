@@ -100,5 +100,9 @@ urlpatterns = [
 
     # Individual reports
     path('reports/students/', views.report_students, name = 'report_students'),
+    path('reports/bus-roster/', views.report_bus_roster, name = 'report_bus_roster'),
+    path('reports/parent-contacts/', views.report_parent_contacts, name = 'report_parent_contacts'),
+    path('reports/performance/', views.report_performance, name = 'report_performance'),
+    path('reports/audit-log/', views.report_audit_log, name = 'report_audit_log'),
 ]
 

@@ -1,0 +1,102 @@
+{% extends 'transport/layout.html' %}
+
+{% block title %}Parent Contacts{% endblock %}
+
+{% block body %}
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <h1 class="page-title mb-0">
+                <i class="bi bi-person-lines-fill"></i> Parent Contacts
+            </h1>
+            <p class="text-muted mb-0">
+                {{ total_parents }} parents · Emergency contact list
+            </p>
+        </div>
+        <div>
+            <a href="{% url 'reports_hub' %}" class="btn btn-outline-secondary">
+                <i class="bi bi-arrow-left"></i> Back
+            </a>
+            <a href="?export=csv{% if search %}&search={{ search }}{% endif %}"
+               class="btn btn-success">
+                <i class="bi bi-download"></i> Export CSV
+            </a>
+            <button onclick="window.print()" class="btn btn-info">
+                <i class="bi bi-printer"></i> Print
+            </button>
+        </div>
+    </div>
+
+    <!-- Search -->
+    <div class="card card-shadow mb-4">
+        <div class="card-body">
+            <form method="GET" class="row g-3">
+                <div class="col-md-10">
+                    <input type="text" name="search" class="form-control"
+                           placeholder="Search by name, phone, or email..." value="{{ search }}">
+                </div>
+                <div class="col-md-2">
+                    <button type="submit" class="btn btn-primary w-100">
+                        <i class="bi bi-search"></i> Search
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Parent List -->
+    <div class="card card-shadow">
+        <div class="card-body p-0">
+            {% if parents %}
+                <div class="table-responsive">
+                    <table class="table table-hover mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th>#</th>
+                                <th>Parent Name</th>
+                                <th>Phone</th>
+                                <th>Email</th>
+                                <th>Address</th>
+                                <th>Children</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for parent in parents %}
+                                <tr>
+                                    <td>{{ forloop.counter }}</td>
+                                    <td>
+                                        <strong>{{ parent.name }}</strong>
+                                    </td>
+                                    <td>
+                                        <a href="tel:{{ parent.phone_number }}" class="text-decoration-none">
+                                            <i class="bi bi-telephone"></i> {{ parent.phone_number }}
+                                        </a>
+                                    </td>
+                                    <td>
+                                        <a href="mailto:{{ parent.email }}" class="text-decoration-none">
+                                            <i class="bi bi-envelope"></i> {{ parent.email }}
+                                        </a>
+                                    </td>
+                                    <td>{{ parent.home_address|truncatechars:40 }}</td>
+                                    <td>
+                                        {% for child in parent.children.all %}
+                                            {% if child.is_active %}
+                                                <span class="badge bg-info me-1">{{ child.name }}</span>
+                                            {% endif %}
+                                        {% empty %}
+                                            <span class="text-muted">None</span>
+                                        {% endfor %}
+                                    </td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            {% else %}
+                <div class="text-center py-5">
+                    <i class="bi bi-person-lines-fill display-1 text-muted"></i>
+                    <h5 class="mt-3">No Parents Found</h5>
+                </div>
+            {% endif %}
+        </div>
+    </div>
+{% endblock %}
