@@ -481,3 +481,25 @@ Please report to the transport office for more details.
         """,
         priority='high',
     )
+
+
+def log_admin_action(user, action, model_name, object_id, description, request=None):
+    """ Log an admin action to the AuditLog. """
+    from .models import AuditLog
+
+    ip_address = None
+    user_agent = None
+
+    if request:
+        ip_address = request.META.get('REMOTE_ADDR')
+        user_agent = request.META.get('HTTP_USER_AGENT', '')[:500]
+
+    return AuditLog.objects.create(
+        user=user,
+        action=action,
+        model_name=model_name,
+        object_id=object_id,
+        description=description,
+        ip_address=ip_address,
+        user_agent=user_agent,
+    )

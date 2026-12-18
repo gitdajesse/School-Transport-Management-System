@@ -94,6 +94,7 @@ urlpatterns = [
 
     # API endpoints
     path('api/check-fee-status/', views.check_student_fee_status, name = 'check_student_fee_status'),
+    path('api/dashboard-stats/', views.dashboard_stats_api, name = 'dashboard_stats_api'),
 
     # Reports hub
     path('reports/', views.reports_hub, name = 'report_hub'),

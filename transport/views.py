@@ -10,6 +10,7 @@ from django.http import JsonResponse, HttpResponse
 from decimal import Decimal
 from django.core.paginator import Paginator
 from django.db.models.functions import TruncDate, TruncWeek, TruncMonth
+from .utils import log_admin_action
 import calendar
 import csv
 
@@ -764,14 +765,81 @@ def report_performance(request):
         'today': today,
     }
 
-    return render(request, 'trasnport/report_performance.html', context)
+    return render(request, 'transport/report_performance.html', context)
+
+
+    # Dashoard AJAX endpoints
+@login_required
+def dashboard_stats_api(request):
+    """ AJAX endpoint for live dashboard stats """
+    if request.user.user_type != 'admin':
+        return JsonResponse({
+            'error': 'Access denied'}, status = 403)
+
+    today = timezone.now().date()
+
+    data = {
+        'students':{
+            'total': Student.objects.filter(is_active = True).count(),
+        },
+        'attendance':{
+            'picked_up': Attendance.objects.filter(date = today, status__in = ['picked_up', 'dropped_off']).count(),
+            'absent': Attendance.objects.filter(date = today, status = 'absent').count(),
+        },
+        'fees': {
+            'outsatnding': float(
+                Fee.objects.filter(
+                    status__in = ['pending', 'partial', 'overdue']
+                ).aggregate(total = Sum('balance'))['total'] or 0
+            ),
+            'overdue_count': Fee.objects.filter(status = 'overdue').count(),
+        },
+    }
+
+    return JsonResponse(data)
 
 
 @login_required
 def report_audit_log(request):
     """ Audit log of admin actions """
-    pass
-    # CONTINUE DEVELOPMENT HERE !!!!!!!
+    if request.user.user_type != 'admin':
+        messages.error(request, 'Access denied.')
+        return redirect('index')
+
+    logs = AuditLog.objects.all().select_related('user').order_by('-timestamp')
+
+    # Filters
+    action = request.GET.get('action', '')
+    user_id = request.GET.get('user', '')
+    model_name = request.GET.get('model', '')
+
+    if action:
+        logs = logs.filter(action = action)
+    if user_id:
+        logs = logs.filter(user_id = user_id)
+    if model_name:
+        logs = logs.filter(model_name = model_name)
+
+    # Pagination
+    paginator = Paginator(logs, 100)
+    page = request.GET.get('page', 1)
+    logs_page = paginator.get_page(page)
+
+    # Get unique models
+    unique_models = AuditLog.objects.values_list('model_name', flat = True).distinct().order_by('model_name')
+
+    context = {
+        'logs': logs_page,
+        'total_logs': logs.count(),
+        'actions': AuditLog.ACTION_TYPES,
+        'users': User.objects.filter(user_type = 'admin'),
+        'models': unique_models,
+        'selected_action': action,
+        'selected_user': user_id,
+        'selected_model': model_name,
+    }
+
+    return render(request, 'transport/report_audit_log.html', context)
 
 
 
@@ -4076,6 +4144,16 @@ def record_payment(request, fee_id):
             fee.paid_amount += amount
             fee.save()
 
+            # Log the action
+            log_admin_action(
+                user = request.user,
+                action = 'payment',
+                model_name = 'Payment',
+                object_id = payment.id,
+                description = f'Recorded payment of ${amount} for {fee.student.name} ({fee.term} {fee.year}) via {payment_method}',
+                request = request
+            )
+
             # Send confirmation notification to parent
             if fee.student.parent and fee.student.parent.user:
                 send_fee_notification(
@@ -4207,6 +4285,16 @@ def waive_fee(request, fee_id):
         fee.status = 'waived'
         fee.notes = f"Fee waived: {reason}\n{notes}" if notes else f"Fee waived: {reason}"
         fee.save()
+
+        # Log the action
+        log_admin_action(
+            user = request.user,
+            action = 'waive',
+            model_name = 'Fee',
+            object_id = fee.id,
+            description = f'Waived fee for {fee.student.name} - {fee.term} {fee.year} (${fee.amount}) - Reason: {reason}',
+            request = request
+        )
 
         # Send notification to parent
         if fee.student.parent and fee.student.parent.user:
